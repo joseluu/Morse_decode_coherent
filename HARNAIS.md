@@ -161,10 +161,10 @@ y=38  │ Out Left   FCARRIER_BESSEL                   │  5 lignes de menu × 
 y=60  │ Out Right  POWER                             │  (nom x=4, valeur x=110)
 y=82  │ Gain       1.0                               │
 y=104 │ Sig Gen    1.0                               │
-y=126 │ Marge      Otsu  (ou 0,30)                   │
+y=126 │ WPM        20 WPM                            │
 y=148 ├─┬────────────────────────────────────────────┤
       │S│ oscilloscope : x=20..320, y=148..222       │  barre « scope » 20 px à gauche (ligne virtuelle n°5)
-y=222 │ CW decod. 1.9.0-bench ...                    │  version, jaune
+y=222 │ CW decod. 1.9.1-bench ...                    │  version, jaune
 y=240 └──────────────────────────────────────────────┘
 ```
 
@@ -188,7 +188,7 @@ y=240 └───────────────────────�
 | 1 | `Out Right` | nom de la source |
 | 2 | `Gain` | `0.1`, `1.0` ou `10.0` |
 | 3 | `Sig Gen` | `1.0`, `0.0`, `-1.0`, `0.9Hz`, `9Hz`, `90Hz`, `900Hz` |
-| 4 | `Marge` | `Otsu ` si `decAlgo == 1`, sinon la marge avec 2 décimales (ex. `0.30`) |
+| 4 | `WPM` | jeu de préréglage courant : `10 WPM`, `15 WPM` ou `20 WPM` (`wpmPreset`) |
 
 Codes couleur :
 
@@ -283,14 +283,12 @@ capture, l'écran dessine normalement.
 | 1 | Out Right | ±1 | idem | `selectOutputChannel(1, idx)` |
 | 2 | Gain | ±1 | cycle {0.1, 1.0, 10.0} | `I2s2.setGain(valeur)` |
 | 3 | Sig Gen | ±1 | cycle des 7 modes | `sigGen.setMode(...)` |
-| 4 | Marge | **±0,01** | bornée à [0, 1] (pas de bouclage) | `CW_In.set_threshold(marge)` |
+| 4 | WPM | **±5** | 10 / 15 / 20, bornée (pas de bouclage) | `applyWpmPreset(w, true)` : même effet que `set wpm w` (jeu Otsu + ML, décodeur remis à zéro) |
 
 Notes :
-- La Marge n'a d'effet décisionnel qu'avec `algo 0` (seuil fixe) ; avec `algo 1` (Otsu) la ligne affiche
-  `Otsu` et la rotation n'a pas d'utilité. Elle sert aussi de seuil de repli avant la première valeur
-  d'Otsu quand la normalisation est active.
-- **Divergence corrigée** : l'ancien README annonçait un pas de 0,005 pour la Marge ; le code (et donc
-  ce document) utilise **0,01**.
+- **Depuis 1.9.1 (2026-10-26)**, la ligne 4 choisit le jeu de vitesse (avant : `Marge`, inutile avec les jeux qui
+  utilisent tous Otsu, `algo 1`). La Marge reste réglable par `set marge` (seuil de `algo 0` et de repli avant le
+  premier seuil d'Otsu). Un `set wpm` par la liaison série redessine aussi cette ligne.
 
 ---
 

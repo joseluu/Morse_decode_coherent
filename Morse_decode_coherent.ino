@@ -158,7 +158,7 @@ const char* menuRowNames[5] = {
   "Out Right",
   "Gain",
   "Sig Gen",
-  "Marge"
+  "WPM"
 };
 
 const char* sourceNames[NUM_SOURCES] = {
@@ -243,7 +243,7 @@ Encoder encoder;
 
 const short LED = 5;
 
-#define VERSION "1.9.0-bench 2026-10-09 ML presets 10/15/20WPM"
+#define VERSION "1.9.1-bench 2026-10-26 WPM preset on encoder"
 #define AUTEUR " F1FGV et F1VL"
 
 
@@ -712,7 +712,7 @@ void executeCommand(char* cmd) {
       }
     } else if (strncmp(arg, "wpm ", 4) == 0) {
       int w = atoi(arg + 4);
-      if (applyWpmPreset(w, true)) Serial.printf("wpm = %d (preset applied, decoder reset)\n", wpmPreset);
+      if (applyWpmPreset(w, true)) { Serial.printf("wpm = %d (preset applied, decoder reset)\n", wpmPreset); drawMenuRow(4); }
       else Serial.println("Error: wpm must be 10, 15 or 20");
     } else if (strncmp(arg, "algo ", 5) == 0) {
       decAlgo = atoi(arg + 5) ? 1 : 0; otsu.reset(); otsuSeen = 0; Serial.printf("algo = %d\n", decAlgo);
@@ -851,11 +851,12 @@ void handleEncoder(int direction) {
       if (sigGenSelIdx >= NUM_SIGGEN_MODES) sigGenSelIdx = 0;
       sigGen.setMode(sigGenSelIdx);
     } else if (menuSelectedRow == 4) {
-      // Row 4: Marge threshold (0.005 increments)
-      Marge += direction * 0.01f;
-      if (Marge < 0.0f) Marge = 0.0f;
-      if (Marge > 1.0f) Marge = 1.0f;
-      CW_In.set_threshold(Marge);
+      // Row 4: WPM preset 10 / 15 / 20 (same as `set wpm`, decoder reset); Marge stays settable over serial
+      int w = wpmPreset + direction * 5;
+      if (w < 10) w = 10;
+      if (w > 20) w = 20;
+      if (w != wpmPreset && applyWpmPreset(w, true))
+        Serial.printf("wpm = %d (preset applied from encoder, decoder reset)\n", wpmPreset);
     }
   }
   drawMenu();
@@ -917,8 +918,8 @@ void drawMenuRow(int row) {
   } else if (row == 3) {
     tft.print(AudioSignalGenerator_F32::getModeName(sigGenSelIdx));
   } else if (row == 4) {
-    if (decAlgo == 1) tft.print("Otsu ");
-    else tft.print(Marge, 2);
+    tft.print(wpmPreset);
+    tft.print(" WPM");
   }
 }
 

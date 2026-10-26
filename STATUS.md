@@ -539,3 +539,13 @@ Commande série `set wpm 10|15|20` (variable interne `wpmPreset`, table `WPM_PRE
 | 20 | A #23 (`data/coh20/pre_best20_m10.txt`) + B | 26 / 6 |
 
 Vérifié sur le banc : flash, bascule 10 → 15 → 20, rejet de `set wpm 7`, décodage du message de test à 20 WPM. Mise à jour 2026-10-10 : campagnes B et C à 15 WPM faites (σ/glitch 18/10) et C à 20 WPM faite (jeu A #23 conservé) ; voir `STATUT_COMPARATIF.md` §7.
+
+## 2026-10-26 — 1.9.1 : préréglage WPM sur l'encodeur rotatif
+- Ligne 4 du menu : `Marge` → `WPM`. En mode édition, la rotation passe de 10 à 15 à 20 WPM (bornée) et applique le
+  jeu comme `set wpm` (décodeur remis à zéro, message série `wpm = N (preset applied from encoder, ...)`). Un `set wpm`
+  par la liaison série redessine aussi la ligne. La Marge reste réglable par `set marge`.
+- Compilé, flashé (décodeur 17752810, codeur intact) et vérifié par `status` : version 1.9.1, `set wpm 15` → `wpm=15`.
+  La rotation de l'encodeur et l'affichage TFT n'ont pas été testés physiquement (téléphone photo-mcp injoignable).
+- Contexte : message `human-SAQ` (manipulation humaine, ≈ 15 WPM) du dépôt parent, `STATUT_COMPARATIF.md` §9 :
+  à −8 dB, le cohérent fait 6,9 % de CER en ML, contre 42,3 % en classique.
+
