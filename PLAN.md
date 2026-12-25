@@ -72,3 +72,13 @@ Note : firmware 1.7.2-bench = 1.7.1 + commande `set norm 0|1` (par défaut 1 : c
 - Fait (2026-10-08 18:00) : phase 7 terminée, jeu retenu = essai 59 (voir STATUS.md). Suite possible : courbe CER vs SNR avec ce jeu (classique vs ML), puis refaire l'exercice à 15/20 WPM.
 
 - Fait (2026-10-09) : courbe CER vs SNR faite (classique vs ML, voir STATUS.md) ; le jeu 59 + ML 22/7 est le défaut du firmware (commit 64f8974). Même démarche en 2 temps appliquée au Goertzel V1.4 et au K4ICY V3.0 (défauts ML actifs). Suite possible : courbes CER vs SNR Goertzel / K4ICY avec leur jeu ML, réoptimisation à 15 / 20 WPM.
+
+## Phase 8 — Viterbi sur I/Q (2026-12-25, demande utilisateur)
+| # | Étape | État |
+|---|---|---|
+| 8.1 | Patch 1.10.0-iq appliqué (branche `viterbi-iq`), flash, duel `ml 4` à 20 WPM avec et sans langage | fait (voir STATUS) |
+| 8.2 | `human-SAQ` à -8 dB, trois décodeurs | fait (voir STATUS) |
+| 8.2 bis | Répétitions, 10 / 15 WPM, texte sans langage prévisible | à faire |
+| 8.3 | Décision : `ml 3` par défaut ou non ; commit et push | attend l'utilisateur |
+
+Le suivi de fréquence reste volontairement lent sur Teensy ; la poursuite rapide est réservée à la version PC (`cwlab/`).

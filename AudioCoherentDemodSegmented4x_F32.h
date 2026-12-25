@@ -45,6 +45,11 @@ public:
     float foff_conf() const { return foff_conf_; }      // coherence of the last estimate (0..1)
     uint32_t foff_updates() const { return foff_updates_; }
     float f_corr() const { return f_corr_; }
+    // Tranches I/Q brutes (integration simple, sans filtre ni seuil) pour le Viterbi souple (soft_morse.h) : une tranche = `samples`
+    // echantillons, normalement T/8. Ecrites par update() (interruption audio), lues par loop().
+    void set_iq_slot(int samples) { iq_len_ = 0; iq_n_ = 0; iq_re_ = iq_im_ = 0.0f; iq_rd_ = iq_wr_; iq_len_ = samples; }
+    bool read_iq(float &re, float &im) { uint32_t r = iq_rd_; if (r == iq_wr_) return false; re = iq_ring_[r % 256][0]; im = iq_ring_[r % 256][1]; iq_rd_ = r + 1; return true; }
+    uint32_t iq_lost() const { return iq_lost_; }
     void reset_state(void);                       // clear filters, ring, normalisation and queues
     int get_segment_length() const { return segment_length_; }
     int get_hop() const { return hop_; }
@@ -138,6 +143,10 @@ private:
     float32_t current_raw_power_;
     float32_t current_phase_;
     float32_t current_detection_;
+
+    // Tranches I/Q brutes
+    volatile int iq_len_ = 0; int iq_n_ = 0; float iq_re_ = 0.0f, iq_im_ = 0.0f;
+    float iq_ring_[256][2]; volatile uint32_t iq_wr_ = 0, iq_rd_ = 0; volatile uint32_t iq_lost_ = 0;
 
     // Queues (same pattern as existing class)
     std::deque<float32_t> power_queue_;

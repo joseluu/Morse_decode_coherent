@@ -29,6 +29,7 @@
 #include "AudioMixer11_F32.h"
 #include "AudioSignalGenerator_F32.h"
 #include "cw_otsu.h"
+#include "soft_morse.h"       // Viterbi souple branche sur I/Q (sans seuil)
 #include "ml_morse.h"         // decodeur Vraisemblance Maximum (variante ML), apres la decision Otsu
 
 
@@ -54,6 +55,13 @@ bool Tone = false;
 MlMorse ml;                       // ML : Viterbi sur le flux marque/espace issu de Tone
 bool mlOn = true;                 // set ml 1 : ML remplace le classique
 bool mlDual = false;              // set ml 2 : classique (majuscules) + ML (minuscules) dans le log, comparaison appariee
+#ifndef DMAMEM
+#define DMAMEM
+#endif
+DMAMEM SoftMorse soft;            // ~210 Ko, en RAM2 ; actif avec set ml 3 (seul) ou set ml 4 (duel)
+int  softMode = 0;                // 0 = arrete, 1 = remplace ML (ml 3), 2 = duel : ML en majuscules, I/Q en minuscules (ml 4)
+float softWpm = 0;                // set softwpm : vitesse du decodeur I/Q (0 = celle du prereglage wpm)
+unsigned long softUsMax = 0;      // duree max d'un appel de soft.run() (us), interruptions comprises
 bool mlRec = false;               // set mlrec 1 : trace '~<ms> <0|1>' a chaque transition de Tone (rejeu hors ligne de ML)
 
 //------------------------------- utilisé par l'affichage
@@ -243,7 +251,7 @@ Encoder encoder;
 
 const short LED = 5;
 
-#define VERSION "1.9.1-bench 2026-10-26 WPM preset on encoder"
+#define VERSION "1.10.0-iq 2026-12-25 Viterbi I/Q"
 #define AUTEUR " F1FGV et F1VL"
 
 
@@ -531,6 +539,8 @@ void cmdHelp() {
   Serial.println("  reset | log on|off | peak [reset]   (bench v1.7)");
   Serial.println("  set wpm 10|15|20      - optimum Otsu+ML preset for that speed (default 20)");
   Serial.println("  set algo|norm|track|trackk|dvar|omargin|osmooth|owin|ofirst|startref|seg|hop|fciq|fcpow|fcpre|decay|ml|mlsigma|mlglitch <v>   (ml 0|1|2 = decodeur vraisemblance maximale ; 2 = duel : classique MAJ + ML min dans le log)");
+  Serial.println("  set ml 3|4            - 3 = Viterbi I/Q seul ; 4 = duel : ML MAJ + Viterbi I/Q min dans le log");
+  Serial.println("  set softwpm|softlag|softtau|softlm|softrho|softclip <v>   (reglages du Viterbi I/Q)");
   Serial.print("Sources:");
   for (int i = 0; i < NUM_SOURCES; i++) {
     Serial.print(' ');
@@ -561,7 +571,8 @@ void cmdStatus() {
   Serial.println(Marge, 3);
   Serial.print("Decoder: Morse_decode_coherent ");
   Serial.println(VERSION);
-  Serial.printf("ml=%d T=%.1f delta=%+.1f locked=%d chars=%lu glitches=%lu sigma=%.0f pen=%.1f\n", mlDual ? 2 : (mlOn ? 1 : 0), ml.unitMs, ml.delta, ml.locked ? 1 : 0, (unsigned long)ml.nChars, (unsigned long)ml.nGlitch, ml.sigma0, ml.penGlitch);
+  Serial.printf("ml=%d T=%.1f delta=%+.1f locked=%d chars=%lu glitches=%lu sigma=%.0f pen=%.1f\n", softMode ? softMode + 2 : mlDual ? 2 : (mlOn ? 1 : 0), ml.unitMs, ml.delta, ml.locked ? 1 : 0, (unsigned long)ml.nChars, (unsigned long)ml.nGlitch, ml.sigma0, ml.penGlitch);
+  Serial.printf("soft=%d wpm=%.1f f=%+.2fHz snr=%.2f noise=%.3g chars=%lu lost=%lu/%lu tau=%.1f lm=%.2f lag=%.1f us_max=%lu\n", softMode, soft.wpm(), soft.fcorr, soft.snrSlot, soft.noise, (unsigned long)soft.nChars, (unsigned long)CW_In.iq_lost(), (unsigned long)soft.overrun, soft.tau, soft.lmW, soft.lagS, softUsMax);
   Serial.printf("wpm=%d\n", wpmPreset);
   Serial.printf("algo=%d (0=marge 1=otsu) dvar=%d norm=%d log=%d track=%d fcorr=%+.3f\n", decAlgo, decVar, normOn ? 1 : 0, logOn ? 1 : 0, CW_In.get_track() ? 1 : 0, CW_In.f_corr());
   Serial.printf("foff: %+.3f %.6f %lu\n", CW_In.foff_hz(), CW_In.foff_conf(), (unsigned long)CW_In.foff_updates());
@@ -583,6 +594,12 @@ void applyDemod() {
   CW_In.configure(segLen, hopLen, fcIq, fcPow, fcPre, decayMax);
 }
 
+void softRestart() {               // tranche = T/8 a la vitesse du prereglage
+  soft.setSpeed(softWpm > 0 ? softWpm : wpmPreset > 0 ? wpmPreset : 20);
+  CW_In.set_iq_slot(softMode ? (int)(soft.slotSeconds() * CW_In.get_f_sampling() + 0.5f) : 0);
+  softUsMax = 0;
+}
+
 void resetDecoder() {
   CW_In.reset_state();
   applyOtsuRange();
@@ -594,6 +611,7 @@ void resetDecoder() {
   Started = false; Measuring = false; Tone = false;
   Trailing_edge = millis();
   ml.reset();
+  softRestart();
 }
 
 bool applyWpmPreset(int w, bool doReset) {
@@ -608,7 +626,7 @@ bool applyWpmPreset(int w, bool doReset) {
     applyDemod();
     applyOtsuRange();
     Reference = Start_reference;
-    wpmPreset = w;
+    wpmPreset = w; softWpm = 0;
     if (doReset) resetDecoder();
     return true;
   }
@@ -733,7 +751,21 @@ void executeCommand(char* cmd) {
     } else if (strncmp(arg, "ofirst ", 7) == 0) {
       otsu.firstWindowMs = (uint32_t)atol(arg + 7); Serial.printf("ofirst = %lu\n", (unsigned long)otsu.firstWindowMs);
     } else if (strncmp(arg, "ml ", 3) == 0) {
-      { int mv = atoi(arg + 3); mlOn = (mv == 1); mlDual = (mv == 2); } ml.reset(); Serial.printf("ml = %d\n", mlDual ? 2 : (mlOn ? 1 : 0));
+      { int mv = atoi(arg + 3); mlOn = (mv == 1 || mv == 3 || mv == 4); mlDual = (mv == 2); softMode = (mv == 3) ? 1 : (mv == 4) ? 2 : 0; } ml.reset(); softRestart(); Serial.printf("ml = %d\n", softMode ? softMode + 2 : mlDual ? 2 : (mlOn ? 1 : 0));
+    } else if (strncmp(arg, "softwpm ", 8) == 0) {
+      float w = atof(arg + 8);
+      if (w >= 8.0f && w <= 30.0f) { softWpm = w; softRestart(); Serial.printf("softwpm = %.1f\n", softWpm); }
+      else Serial.println("Error: softwpm must be 8..30");
+    } else if (strncmp(arg, "softclip ", 9) == 0) {
+      soft.clip = constrain(atof(arg + 9), 0.0f, 20.0f); Serial.printf("softclip = %.1f\n", soft.clip);
+    } else if (strncmp(arg, "softrho ", 8) == 0) {
+      soft.rho = constrain(atof(arg + 8), 0.01f, 0.25f); Serial.printf("softrho = %.2f\n", soft.rho);
+    } else if (strncmp(arg, "softtau ", 8) == 0) {
+      soft.tau = constrain(atof(arg + 8), 0.3f, 1000.0f); Serial.printf("softtau = %.1f\n", soft.tau);
+    } else if (strncmp(arg, "softlm ", 7) == 0) {
+      soft.lmW = constrain(atof(arg + 7), 0.0f, 2.0f); Serial.printf("softlm = %.2f\n", soft.lmW);
+    } else if (strncmp(arg, "softlag ", 8) == 0) {
+      soft.lagS = constrain(atof(arg + 8), 1.0f, 8.0f); Serial.printf("softlag = %.1f\n", soft.lagS);
     } else if (strncmp(arg, "mlrec ", 6) == 0) {
       mlRec = (atoi(arg + 6) != 0); Serial.printf("mlrec = %d\n", mlRec ? 1 : 0);
     } else if (strncmp(arg, "mlsigma ", 8) == 0) {
@@ -794,7 +826,23 @@ void mlStep() {                                           // alimente ML avec To
   int c;
   while ((c = ml.read()) >= 0) {
     if (mlDual) { if (logOn) Serial.print((char)tolower(c)); continue; }
-    if (!mlOn) continue;
+    if (!mlOn || softMode == 1) continue;
+    if (logOn) Serial.print((char)c);
+    sendToTFT1((char)c);
+  }
+}
+
+void softStep() {                                         // Viterbi souple : tranches I/Q -> caracteres
+  if (!softMode) return;
+  float re, im;
+  while (CW_In.read_iq(re, im)) soft.push(re, im);
+  unsigned long u0 = micros();
+  soft.run(4);
+  unsigned long du = micros() - u0;
+  if (du > softUsMax) softUsMax = du;
+  int c;
+  while ((c = soft.read()) >= 0) {
+    if (softMode == 2) { if (logOn) Serial.print((char)tolower(c)); continue; }
     if (logOn) Serial.print((char)c);
     sendToTFT1((char)c);
   }
@@ -803,6 +851,7 @@ void mlStep() {                                           // alimente ML avec To
 void loop() {
   sample();                                                  // ----- check for tone
   mlStep();
+  softStep();
 
   if (encoder.valueChanged()) {
     Pos_enc = encoder.getValue();

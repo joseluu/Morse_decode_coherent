@@ -212,6 +212,18 @@ void AudioCoherentDemodSegmented4x_F32::update(void)
         if (sample > peak_max_) peak_max_ = sample;
         if (sample < peak_min_) peak_min_ = sample;
 
+        // 0. Tranches I/Q brutes pour le Viterbi souple (avant tout filtre)
+        if (iq_len_ > 0) {
+            uint32_t lo = global_sample_counter_ % lo_period_;
+            iq_re_ += sample * cos_table_[lo];
+            iq_im_ -= sample * sin_table_[lo];
+            if (++iq_n_ >= iq_len_) {
+                if (iq_wr_ - iq_rd_ < 256) { iq_ring_[iq_wr_ % 256][0] = iq_re_; iq_ring_[iq_wr_ % 256][1] = iq_im_; iq_wr_ = iq_wr_ + 1; }
+                else iq_lost_ = iq_lost_ + 1;
+                iq_re_ = iq_im_ = 0.0f; iq_n_ = 0;
+            }
+        }
+
         // 1. Anti-aliasing pre-filter (Butterworth 4th @ 1800 Hz)
         arm_biquad_cascade_df1_f32(&pre_filter_, &sample, &current_pre_, 1);
         out_blocks[ANTI_ALIASING]->data[i] = current_pre_;

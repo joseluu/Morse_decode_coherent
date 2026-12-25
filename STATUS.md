@@ -549,3 +549,34 @@ Vérifié sur le banc : flash, bascule 10 → 15 → 20, rejet de `set wpm 7`, d
 - Contexte : message `human-SAQ` (manipulation humaine, ≈ 15 WPM) du dépôt parent, `STATUT_COMPARATIF.md` §9 :
   à −8 dB, le cohérent fait 6,9 % de CER en ML, contre 42,3 % en classique.
 
+
+## 2026-12-25 — 1.10.0-iq : Viterbi branché sur I/Q (branche locale `viterbi-iq`, non committée)
+- Origine : `viterbi_iq.patch` (`teensy_iq.zip`, conversation claude.ai « Décodeur morse neuronal »), appliqué sur 1.9.1 (`994b05b`).
+  Nouveaux fichiers `soft_morse.h`, `soft_lm.h`. Défaut inchangé (`ml 1`) ; `set ml 3` = I/Q seul, `set ml 4` = duel ML / I/Q.
+- Compilé (RAM2 : 257 696 octets, 266 592 libres), flashé sur 17752810, identité des deux cartes vérifiée.
+- `soft` est en `DMAMEM` (non initialisée au démarrage) : sans danger, son constructeur s'exécute ; `status` affiche les bons réglages.
+- Charge : `us_max` 1,2 à 1,9 ms par appel, `lost=0/0` sur les 6 points.
+
+Conditions : 20 WPM, message long, niveau compensé (crête ADC ≈ 0,09), sans espaces, lettres A-Z seules, 165 s par point (≈ 280 lettres), **un seul
+bloc par point**. Duel apparié `set ml 4` : ML et I/Q reçoivent le même signal ; les deux séries (`softlm 1` / `softlm 0`) sont des tirages différents.
+
+| SNR | ML (avec langage actif côté I/Q) | **I/Q avec langage** | ML (série sans langage) | **I/Q sans langage** |
+|---|---|---|---|---|
+| −8 dB | 0,4 % | 0,8 % | 0,0 % | 0,0 % |
+| −10 dB | 4,9 % | **0,4 %** | 8,1 % | **4,1 %** |
+| −12 dB | 20,3 % | **9,3 %** | 24,0 % | **19,5 %** |
+
+Données : `data/iq/duel_20wpm*.{csv,log}` du dépôt parent ; script `bench/ml_ab_curve.py --mode 4`.
+- Gain net à −10 et −12 dB, mais **une bonne part vient du modèle de langage**, que le ML actuel n'a pas, et le message (français courant) l'avantage.
+- Non fait : répétitions, 10 et 15 WPM, dérive de fréquence, affichage TFT avec `ml 3`.
+
+## 2026-12-25 15:24 — human-SAQ à -8 dB, trois décodeurs
+human-SAQ, -8 dB, 2 passages (956 s, ≈ 1063 lettres), gain codeur 0,0105, préréglage 15 WPM, `bench/human_saq/eval_trio.py`, données
+`data/iq/saq_m8.{json,log}` (WAV local non versionné). `lost=0/0`, `us_max` 1,9 ms, aucun écrêtage. `cwsoft` : non causal, hors ligne, note et vitesse inconnues.
+DeepCW en octobre, autre séance : 4,3 %. Une seule séance ; message en clair, qui avantage les modèles de langage (I/Q et `cwsoft`).
+
+| Décodeur (même signal) | CER lettres | S/I/D |
+|---|---|---|
+| Otsu + ML (Teensy) | 7,1 % (6,9 % en octobre) | 49/21/6 |
+| Viterbi I/Q (Teensy) | **4,7 %** | 35/8/7 |
+| `cwsoft` (PC, WAV de l'entrée ligne) | **2,3 %** | 10/7/7 |

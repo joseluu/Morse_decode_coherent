@@ -68,6 +68,8 @@ Connect at 115200 baud. Available commands:
 - `set gain <value>` — set output gain (0.1, 1.0, or 10.0)
 - `set siggen <mode>` — set signal generator mode 0-6
 - `set wpm <10|15|20>` — apply the optimum Otsu+ML preset (demodulator, Otsu, startref, ML sigma/glitch) for that speed and reset the decoder; the default at power-on is the 20 WPM preset (ML values from the 2026-10-10 campaigns, see STATUS.md)
+- `set ml 3` — soft Viterbi fed directly with raw I/Q (no threshold, `soft_morse.h`), alone; `set ml 4` — paired duel on the same signal: Otsu+ML in UPPERCASE, I/Q Viterbi in lowercase in the serial log
+- `set softwpm <8..30>` (0 at `set wpm`: preset speed), `softlag <s>` (decision delay, 4), `softtau <s>` (channel coherence, 20 ; 1-5 for fast fading), `softlm <0..2>` (language model weight, 1), `softrho` (keying jitter, 0.09), `softclip` (crash limiter, 2)
 - `set marge <value>` — set detection threshold (e.g. `set marge 0.3`)
 - `scope` — output next oscilloscope sweep as tab-separated CSV
 

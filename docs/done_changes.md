@@ -192,3 +192,9 @@
 - Old encoder step/margin control logic
 - Old displayStatus/displayBottom functions
 - Unused variables (Etat, oldStep, Step, selectedChannel1)
+
+## 1.10.0-iq (2026-12-25) - Viterbi I/Q
+- New `soft_morse.h`: semi-Markov Viterbi working on raw I/Q slots (T/8), without any tone/silence threshold. Per-survivor Kalman filter (amplitude + phase), speed and frequency tracking, order-3 language model (`soft_lm.h`, 80 KB in flash), fixed memory (~210 KB in RAM2).
+- `AudioCoherentDemodSegmented4x_F32`: raw I/Q integrate-and-dump tap (`set_iq_slot`, `read_iq`), taken before all filters.
+- Serial: `set ml 3` (alone), `set ml 4` (duel), `set softwpm|softlag|softtau|softlm|softrho|softclip`, extra `soft=` line in `status`. Default behaviour unchanged (`ml 1`).
+- Checked by running this sketch on PC with stubs and by compiling/linking for Teensy 4.0 (arm-gcc 13.2). Not yet run on the bench.
