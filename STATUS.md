@@ -580,3 +580,26 @@ DeepCW en octobre, autre séance : 4,3 %. Une seule séance ; message en clair, 
 | Otsu + ML (Teensy) | 7,1 % (6,9 % en octobre) | 49/21/6 |
 | Viterbi I/Q (Teensy) | **4,7 %** | 35/8/7 |
 | `cwsoft` (PC, WAV de l'entrée ligne) | **2,3 %** | 10/7/7 |
+
+## 2026-12-27 23:16 — note tremblante : le Viterbi I/Q décroche
+
+**Sur la vraie carte** (1.10.0-iq, duel `set ml 4`, message long, 15 WPM, -5 dB, 75 s soit ≈ 95 lettres par bras, un seul essai) : le codeur reçoit une
+nouvelle fréquence toutes les 0,3 s, tirée autour de 900 Hz (non calée sur les marques) ; le témoin reçoit les mêmes commandes sans écart. `lost=0/0`.
+
+| Écart-type de la note | Otsu + ML | Viterbi I/Q | `cwsoft` auto (entrée ligne) |
+|---|---|---|---|
+| 0 Hz (témoin) | 0,0 % | 0,0 % | 0,0 % (phase) |
+| 2,3 Hz | **0,0 %** | **62,2 %** | **0,0 %** (enveloppe) |
+
+**Enregistrement réel de SAQ** (`ZOOM0004.wav`, 450 lettres), Teensy **simulé sur PC**, note recalée à 900 Hz, CER avec préréglage 10 / 15 WPM :
+
+| Chaîne | tel quel | porteuses retirées |
+|---|---|---|
+| Otsu + ML (actuelle) | 77 / 40 % | 80 / 37 % |
+| Viterbi I/Q | 63 / 73 % | 60 / 71 % |
+| Viterbi I/Q nourri par l'enveloppe préparée sur PC (essai) | **16 / 24 %** | 20 / 19 % |
+
+- Le Viterbi I/Q suppose la phase constante pendant un trait : il décroche dès 1 Hz de tremblement (21 % en simulation). human-SAQ sur le banc ne le montrait
+  pas, car sa note est stable (0,2 Hz) : ses 4,7 % ne valent pas pour la vraie émission de SAQ.
+- **Ne pas passer `ml 3` par défaut** en l'état. Piste : un mode enveloppe dans le firmware, puis un choix automatique comme dans `cwlab`.
+- Données : `data/iq/tremble_m5.{json,log}` ; script `bench/tremble_ab.py`.

@@ -79,6 +79,8 @@ Note : firmware 1.7.2-bench = 1.7.1 + commande `set norm 0|1` (par défaut 1 : c
 | 8.1 | Patch 1.10.0-iq appliqué (branche `viterbi-iq`), flash, duel `ml 4` à 20 WPM avec et sans langage | fait (voir STATUS) |
 | 8.2 | `human-SAQ` à -8 dB, trois décodeurs | fait (voir STATUS) |
 | 8.2 bis | Répétitions, 10 / 15 WPM, texte sans langage prévisible | à faire |
-| 8.3 | Décision : `ml 3` par défaut ou non ; commit et push | attend l'utilisateur |
+| 8.2 ter | Note tremblante (cas réel SAQ), simulation et vraie carte | fait (2026-12-27) : l'I/Q décroche dès 1 Hz |
+| 8.3 | Décision : `ml 3` par défaut ou non | recommandation : non, tant que 8.4 n'est pas fait ; attend l'utilisateur |
+| 8.4 | Mode enveloppe pour l'I/Q dans le firmware, choix automatique | proposé |
 
 Le suivi de fréquence reste volontairement lent sur Teensy ; la poursuite rapide est réservée à la version PC (`cwlab/`).
