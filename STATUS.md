@@ -606,7 +606,7 @@ nouvelle fréquence toutes les 0,3 s, tirée autour de 900 Hz (non calée sur le
 
 ## 2026-12-28 — 1.11.0-iq : mode enveloppe (simulation)
 
-**Simulation PC uniquement : 1.11.0-iq compile pour Teensy 4.0 (266 Ko libres en RAM2, inchangé) mais n'est ni flashé ni mesuré sur carte.**
+**Les tableaux SAQ et synthétiques ci-dessous sont simulés sur PC ; premier essai sur carte en fin de section.** RAM2 libre : 266 Ko, inchangé.
 `set softenv 1` (0 par défaut, sorties identiques à 1.10.0-iq sur 26 fichiers), à utiliser avec `ml 3` ou `ml 4`. Principe : phase inconnue sur chaque
 demi-point (somme de ln I0), amplitude seule suivie ; note centrée sur la bande, pas sur la raie la plus forte ; bruit mesuré aussi dans les pauses.
 
@@ -629,4 +629,14 @@ Signaux synthétiques non utilisés pour le réglage (8 fichiers de 75 s par cas
 
 - Coût de l'enveloppe quand la note est stable : 0,9 -> 5,1 % à 20 WPM -10 dB ; 0,8 -> 2,0 % à 15 WPM -10 dB ; et moins bon en fading. Garder la phase par défaut.
 - Limites : `envN` (0,7) a été choisi sur ces deux enregistrements de la même émission de SAQ ; préréglage 10 WPM nettement moins bon que 12-15 sur SAQ.
-- Calcul : environ 1,3 fois le mode phase sur PC, à mesurer sur carte (`us_max`, `lost`). Simulateur : `bench/teensy_iq/sim.cpp`.
+- Calcul : environ 1,3 fois le mode phase sur PC, voir la charge sur carte ci-dessous. Simulateur : `bench/teensy_iq/sim.cpp`.
+
+**Sur la vraie carte** (1.11.0-iq flashé, duel `set ml 4`, message long, 15 WPM, -5 dB, 75 s soit ≈ 95 lettres par case, un seul essai ; `bench/tremble_ab.py --env`) :
+
+| Écart-type de la note | Otsu + ML | I/Q phase (`softenv 0`) | I/Q enveloppe (`softenv 1`) |
+|---|---|---|---|
+| 0 Hz | 0,0 % (deux séries) | 0,0 % | 0,0 % |
+| 2,3 Hz | 0,0 % (deux séries) | 67,1 % | **0,0 %** |
+
+Charge : `us_max` 1,65 ms en enveloppe, 1,5 ms en phase, `lost=0/0` partout. Non mesuré sur carte : 20 WPM, SNR plus faible, vrai signal de SAQ.
+À -5 dB, Otsu + ML ne fait pas d'erreur non plus : ce point valide le mode, il ne montre pas de gain sur le décodeur actuel. Données : `data/iq/env{0,1}_m5.*`.
