@@ -603,3 +603,30 @@ nouvelle fréquence toutes les 0,3 s, tirée autour de 900 Hz (non calée sur le
   pas, car sa note est stable (0,2 Hz) : ses 4,7 % ne valent pas pour la vraie émission de SAQ.
 - **Ne pas passer `ml 3` par défaut** en l'état. Piste : un mode enveloppe dans le firmware, puis un choix automatique comme dans `cwlab`.
 - Données : `data/iq/tremble_m5.{json,log}` ; script `bench/tremble_ab.py`.
+
+## 2026-12-28 — 1.11.0-iq : mode enveloppe (simulation)
+
+**Simulation PC uniquement : 1.11.0-iq compile pour Teensy 4.0 (266 Ko libres en RAM2, inchangé) mais n'est ni flashé ni mesuré sur carte.**
+`set softenv 1` (0 par défaut, sorties identiques à 1.10.0-iq sur 26 fichiers), à utiliser avec `ml 3` ou `ml 4`. Principe : phase inconnue sur chaque
+demi-point (somme de ln I0), amplitude seule suivie ; note centrée sur la bande, pas sur la raie la plus forte ; bruit mesuré aussi dans les pauses.
+
+SAQ réel brut (450 lettres, note recalée à 900 Hz), erreur sur les lettres, préréglage 10 / 12 / 15 WPM :
+
+| Chaîne | `ZOOM0004.wav` | MP3 |
+|---|---|---|
+| Otsu + ML | 70 / – / 36 % | 64 / – / 33 % |
+| Viterbi I/Q, phase (`softenv 0`) | 66 / – / 81 % | 62 / – / 74 % |
+| Viterbi I/Q, enveloppe (`softenv 1`) | 21 / **7** / **9** % | 19 / **9** / **9** % |
+
+Signaux synthétiques non utilisés pour le réglage (8 fichiers de 75 s par case), Otsu + ML / phase / enveloppe :
+
+| Signal | 12 WPM, -8 dB | 18 WPM, -7 dB |
+|---|---|---|
+| note stable | 3,0 / 0,0 / 0,0 % | 2,3 / 0,0 / 0,1 % |
+| tremblement 2,3 Hz | 4,9 / 80,7 / **0,0** % | 2,3 / 71,0 / **0,2** % |
+| 2,3 Hz, groupes aléatoires | 7,1 / >100 / **0,2** % | 3,3 / >100 / **0,5** % |
+| fading 0,5 Hz, note stable | 44 / **19** / 34 % | 48 / **16** / 29 % |
+
+- Coût de l'enveloppe quand la note est stable : 0,9 -> 5,1 % à 20 WPM -10 dB ; 0,8 -> 2,0 % à 15 WPM -10 dB ; et moins bon en fading. Garder la phase par défaut.
+- Limites : `envN` (0,7) a été choisi sur ces deux enregistrements de la même émission de SAQ ; préréglage 10 WPM nettement moins bon que 12-15 sur SAQ.
+- Calcul : environ 1,3 fois le mode phase sur PC, à mesurer sur carte (`us_max`, `lost`). Simulateur : `bench/teensy_iq/sim.cpp`.

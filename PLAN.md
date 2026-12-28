@@ -81,6 +81,8 @@ Note : firmware 1.7.2-bench = 1.7.1 + commande `set norm 0|1` (par défaut 1 : c
 | 8.2 bis | Répétitions, 10 / 15 WPM, texte sans langage prévisible | à faire |
 | 8.2 ter | Note tremblante (cas réel SAQ), simulation et vraie carte | fait (2026-12-27) : l'I/Q décroche dès 1 Hz |
 | 8.3 | Décision : `ml 3` par défaut ou non | recommandation : non, tant que 8.4 n'est pas fait ; attend l'utilisateur |
-| 8.4 | Mode enveloppe pour l'I/Q dans le firmware, choix automatique | proposé |
+| 8.4 | Mode enveloppe pour l'I/Q (`set softenv 1`, 1.11.0-iq) : code et simulation | fait (2026-12-28) |
+| 8.5 | Flash et mesure sur carte (note stable et tremblante, `us_max`, `lost`) | à faire, attend l'accord de l'utilisateur |
+| 8.6 | Choix automatique phase / enveloppe ; réglage final sur les balises de Cricri | à faire |
 
 Le suivi de fréquence reste volontairement lent sur Teensy ; la poursuite rapide est réservée à la version PC (`cwlab/`).

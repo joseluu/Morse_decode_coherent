@@ -251,7 +251,7 @@ Encoder encoder;
 
 const short LED = 5;
 
-#define VERSION "1.10.0-iq 2026-12-25 Viterbi I/Q"
+#define VERSION "1.11.0-iq 2026-12-28 Viterbi I/Q + enveloppe"
 #define AUTEUR " F1FGV et F1VL"
 
 
@@ -541,6 +541,7 @@ void cmdHelp() {
   Serial.println("  set algo|norm|track|trackk|dvar|omargin|osmooth|owin|ofirst|startref|seg|hop|fciq|fcpow|fcpre|decay|ml|mlsigma|mlglitch <v>   (ml 0|1|2 = decodeur vraisemblance maximale ; 2 = duel : classique MAJ + ML min dans le log)");
   Serial.println("  set ml 3|4            - 3 = Viterbi I/Q seul ; 4 = duel : ML MAJ + Viterbi I/Q min dans le log");
   Serial.println("  set softwpm|softlag|softtau|softlm|softrho|softclip <v>   (reglages du Viterbi I/Q)");
+  Serial.println("  set softenv 0|1   (Viterbi I/Q : 0 = phase constante par trait, 1 = enveloppe, pour une note instable comme SAQ)");
   Serial.print("Sources:");
   for (int i = 0; i < NUM_SOURCES; i++) {
     Serial.print(' ');
@@ -572,7 +573,7 @@ void cmdStatus() {
   Serial.print("Decoder: Morse_decode_coherent ");
   Serial.println(VERSION);
   Serial.printf("ml=%d T=%.1f delta=%+.1f locked=%d chars=%lu glitches=%lu sigma=%.0f pen=%.1f\n", softMode ? softMode + 2 : mlDual ? 2 : (mlOn ? 1 : 0), ml.unitMs, ml.delta, ml.locked ? 1 : 0, (unsigned long)ml.nChars, (unsigned long)ml.nGlitch, ml.sigma0, ml.penGlitch);
-  Serial.printf("soft=%d wpm=%.1f f=%+.2fHz snr=%.2f noise=%.3g chars=%lu lost=%lu/%lu tau=%.1f lm=%.2f lag=%.1f us_max=%lu\n", softMode, soft.wpm(), soft.fcorr, soft.snrSlot, soft.noise, (unsigned long)soft.nChars, (unsigned long)CW_In.iq_lost(), (unsigned long)soft.overrun, soft.tau, soft.lmW, soft.lagS, softUsMax);
+  Serial.printf("soft=%d env=%d wpm=%.1f f=%+.2fHz snr=%.2f noise=%.3g chars=%lu lost=%lu/%lu tau=%.1f lm=%.2f lag=%.1f us_max=%lu\n", softMode, soft.env, soft.wpm(), soft.fcorr, soft.snrSlot, soft.noise, (unsigned long)soft.nChars, (unsigned long)CW_In.iq_lost(), (unsigned long)soft.overrun, soft.tau, soft.lmW, soft.lagS, softUsMax);
   Serial.printf("wpm=%d\n", wpmPreset);
   Serial.printf("algo=%d (0=marge 1=otsu) dvar=%d norm=%d log=%d track=%d fcorr=%+.3f\n", decAlgo, decVar, normOn ? 1 : 0, logOn ? 1 : 0, CW_In.get_track() ? 1 : 0, CW_In.f_corr());
   Serial.printf("foff: %+.3f %.6f %lu\n", CW_In.foff_hz(), CW_In.foff_conf(), (unsigned long)CW_In.foff_updates());
@@ -756,6 +757,8 @@ void executeCommand(char* cmd) {
       float w = atof(arg + 8);
       if (w >= 8.0f && w <= 30.0f) { softWpm = w; softRestart(); Serial.printf("softwpm = %.1f\n", softWpm); }
       else Serial.println("Error: softwpm must be 8..30");
+    } else if (strncmp(arg, "softenv ", 8) == 0) {
+      soft.env = atoi(arg + 8) ? 1 : 0; softRestart(); Serial.printf("softenv = %d\n", soft.env);
     } else if (strncmp(arg, "softclip ", 9) == 0) {
       soft.clip = constrain(atof(arg + 9), 0.0f, 20.0f); Serial.printf("softclip = %.1f\n", soft.clip);
     } else if (strncmp(arg, "softrho ", 8) == 0) {

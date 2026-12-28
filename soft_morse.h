@@ -28,6 +28,9 @@ public:
   float lmW = 1.0f;        // poids du langage (0 : aucun)
   float clip = 2.0f;       // limiteur de craquements : amplitude max = niveau + clip (en ecarts-types du bruit) ; 0 = arrete
   float squelch = 2.0f;    // puissance signal/bruit par point (E/N0) minimale pour ecrire
+  // ---- mode enveloppe (note dont la frequence bouge d'un trait a l'autre, ex. SAQ) : la phase est inconnue sur chaque troncon d'une marque
+  //      (envSeg par duree de point), somme de ln I0 ; seule l'amplitude (hr, reelle) est suivie. env = 0 : phase constante par marque.
+  int env = 0, envSeg = 2; float envHz = 3.0f, envN = 0.7f;   // troncons par point ; demi-largeur (Hz) du lissage qui centre la note ; poids du bruit mesure dans les pauses
   // ---- etat observable
   float snrSlot = 0, level = -1, noise = 0, fcorr = 0; bool ready = false; uint32_t nChars = 0, overrun = 0;
   float wpm() const { return 1.2f / (Tg * slotS); }
@@ -68,15 +71,24 @@ private:
   // ---- FFT 512 complexe
   void fft() { for (int i = 1, j = 0; i < NF; i++) { int b = NF >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { float a = fr_[i]; fr_[i] = fr_[j]; fr_[j] = a; a = fi_[i]; fi_[i] = fi_[j]; fi_[j] = a; } }
     for (int l = 2; l <= NF; l <<= 1) { int h = l / 2, st = NF / l; for (int i = 0; i < NF; i += l) for (int k = 0; k < h; k++) { float wr = twr[k * st], wi = twi[k * st], *ar = fr_ + i + k, *ai = fi_ + i + k; float xr = ar[h] * wr - ai[h] * wi, xi = ar[h] * wi + ai[h] * wr; ar[h] = ar[0] - xr; ai[h] = ai[0] - xi; ar[0] += xr; ai[0] += xi; } } }
+  // k-ieme plus petite valeur (reordonne b)
+  static float quant(float* b, int m, int k) { int lo = 0, hi = m - 1; while (lo < hi) { float pv = b[k]; int i = lo, j = hi; do { while (b[i] < pv) i++; while (pv < b[j]) j--; if (i <= j) { float x = b[i]; b[i] = b[j]; b[j] = x; i++; j--; } } while (i <= j); if (j < k) lo = i; if (k < i) hi = j; } return b[k]; }
   // bruit, puissance du signal, frequence
   void estimate() { uint32_t n = nz < NZ ? nz : NZ; memset(pw, 0, sizeof(pw)); int nw = 0; float tot = 0; for (uint32_t i = 0; i < n; i++) { float a = zr[(nz - 1 - i) % NZ], b = zi[(nz - 1 - i) % NZ]; tot += a * a + b * b; } tot /= n;
     for (uint32_t o = 0; nw == 0 || o + NF <= n; o += NF / 2) { int L = n < NF ? n : NF; for (int i = 0; i < NF; i++) { if (i < L) { uint32_t q = (nz - n + o + i) % NZ; float w = 0.5f - 0.5f * cosf(2 * (float)M_PI * i / L); fr_[i] = zr[q] * w; fi_[i] = zi[q] * w; } else fr_[i] = fi_[i] = 0; } fft(); for (int i = 0; i < NF; i++) pw[i] += (fr_[i] * fr_[i] + fi_[i] * fi_[i]) / (0.375f * L); nw++; }
     // bruit : mediane des raies eloignees (|f| > 2,5/T)
-    float* b = fr_; int m = 0; for (int i = 160; i <= NF - 160; i++) b[m++] = pw[i] / nw; int k = m / 2, lo = 0, hi = m - 1; while (lo < hi) { float pv = b[k]; int i = lo, j = hi; do { while (b[i] < pv) i++; while (pv < b[j]) j--; if (i <= j) { float x = b[i]; b[i] = b[j]; b[j] = x; i++; j--; } } while (i <= j); if (j < k) lo = i; if (k < i) hi = j; }
-    float N = b[k] / (nw >= 3 ? 0.88f : nw == 2 ? 0.83f : 0.69f); noise = noise <= 0 ? N : noise + 0.3f * (N - noise);
-    float sp = (tot / noise - 1.0f) / 0.45f; if (sp < 0) sp = 0; level = level < 0 ? sp : level + 0.3f * (sp - level); snrSlot = level > 0.3f ? level : 0.3f;   // plancher : garde le decodeur pret pendant les silences
+    float* b = fr_; int m = 0; for (int i = 160; i <= NF - 160; i++) b[m++] = pw[i] / nw; int k = m / 2; quant(b, m, k);
+    float pt2 = -1; const float medP = b[k]; float N = medP / (nw >= 3 ? 0.88f : nw == 2 ? 0.83f : 0.69f);
+    if (env && envN > 0) {     // recepteur a filtre etroit : le bruit loin de la note ne dit rien de celui qui l'entoure. 20e centile de la puissance sur
+      // T/2 (pauses : environ 55 % du temps, donc 36e centile d'une loi exponentielle : 0,45 fois la moyenne) ; la plus grande des deux estimations
+      float* e = fi_; int ne = 0; float se = 0; for (uint32_t i = 0; i + 4 <= n && ne < NF; i += 4) { float a = 0, c = 0; for (int j = 0; j < 4; j++) { uint32_t q = (nz - n + i + j) % NZ; float x = 2 * (float)M_PI * (fcorr * slotS) * j, u = cosf(x), v = sinf(x); a += zr[q] * u + zi[q] * v; c += zi[q] * u - zr[q] * v; } se += e[ne++] = (a * a + c * c) / 4; } pt2 = se / ne;
+      float N2 = envN * quant(e, ne, ne / 5) / 0.45f; if (N2 > N) N = N2; } noise = noise <= 0 ? N : noise + 0.3f * (N - noise);
+    float sp = pt2 >= 0 ? (pt2 / noise - 1.0f) / (4 * 0.45f) : (tot / noise - 1.0f) / 0.45f; if (sp < 0) sp = 0; level = level < 0 ? sp : level + 0.3f * (sp - level); snrSlot = level > 0.3f ? level : 0.3f;   // plancher : garde le decodeur pret pendant les silences
     int R = int(12.0f * slotS * NF) + 1; if (R > NF / 4) R = NF / 4; int bi = 0; float bv = -1; for (int i = -R; i <= R; i++) { float v = pw[(i + NF) % NF]; if (v > bv) { bv = v; bi = i; } }
-    float l = sqrtf(pw[(bi - 1 + NF) % NF]), c = sqrtf(bv), r = sqrtf(pw[(bi + 1 + NF) % NF]), dn = l - 2 * c + r, d = fabsf(dn) > 1e-12f ? 0.5f * (l - r) / dn : 0; float f = (bi + d) / (NF * slotS); float med = b[k]; if (bv / nw > 8 * med) fcorr = !ready ? f : fabsf(f - fcorr) > 1.0f ? f : fcorr + 0.4f * (f - fcorr); }
+    if (env && envHz > 0) {   // note etalee : centre de la bande la plus forte, pas la raie la plus forte
+      int w = int(envHz * slotS * NF + 0.5f); if (w < 1) w = 1; float ac = 0, best = -1; int bc = 0; for (int i = -R - w; i <= -R + w; i++) ac += pw[(i + NF) % NF]; for (int i = -R; i <= R; i++) { if (ac > best) { best = ac; bc = i; } ac += pw[(i + w + 1 + NF) % NF] - pw[(i - w + NF) % NF]; }
+      float sw = 0, sf = 0, nb = medP; for (int i = bc - w; i <= bc + w; i++) { float v = pw[(i + NF) % NF] - nb; if (v > 0) { sw += v; sf += v * i; } } if (sw > 4 * nb) { float f = sf / sw / (NF * slotS); fcorr = !ready ? f : fcorr + 0.2f * (f - fcorr); } return; }
+    float l = sqrtf(pw[(bi - 1 + NF) % NF]), c = sqrtf(bv), r = sqrtf(pw[(bi + 1 + NF) % NF]), dn = l - 2 * c + r, d = fabsf(dn) > 1e-12f ? 0.5f * (l - r) / dn : 0; float f = (bi + d) / (NF * slotS); float med = medP; if (bv / nw > 8 * med) fcorr = !ready ? f : fabsf(f - fcorr) > 1.0f ? f : fcorr + 0.4f * (f - fcorr); }
 
   static inline float gauss(float d, float mu, float isd) { float z = (d - mu) * isd; return -0.5f * z * z; }
   inline float lmP(const S& q, int c, float& v) const {
@@ -84,13 +96,16 @@ private:
     if (lmW > 0) { float a = v * elut[SOFT_LM[(uint32_t)q.ctx * NS + c]], g = c == 0 ? 0.17f : c <= 36 ? 0.8f / 36 : 0.03f / 6, b = (1 - v) * g, s = a + b; v = 0.985f * a / s + 0.01f; return lmW * logf(s); }
 #endif
     return c == 0 ? -1.8f : c <= 26 ? -3.5f : c <= 36 ? -4.2f : -5.5f; }
-  void move(S& s, int d) const { float a = al[d]; if (s.w != 0) { float x = s.w * d, c = 1 - 0.5f * x * x, n = x; float hr = s.hr * c - s.hi * n; s.hi = s.hr * n + s.hi * c; s.hr = hr; } s.hr *= a; s.hi *= a; s.P = a * a * s.P + (1 - a * a) * snrSlot; }
+  // ln I0(x) et I1(x)/I0(x), approches a mieux que 0,02
+  static inline float lnI0(float x) { if (x < 3.75f) { float y = x * x * (1 / 14.0625f); return logf(1 + y * (3.5156229f + y * (3.0899424f + y * (1.2067492f + y * (0.2659732f + y * (0.0360768f + y * 0.0045813f)))))); } return x - 0.5f * logf(6.2831853f * x) + 0.125f / x; }
+  static inline float rI(float x) { return x < 0.01f ? 0.5f * x : x < 3.0f ? x / (1 + sqrtf(1 + x * x)) : 1 - 0.5f / x - 0.125f / (x * x); }
+  void move(S& s, int d) const { float a = al[d]; if (env) { float m = sqrtf(snrSlot); s.hr = m + a * (s.hr - m); s.P = a * a * s.P + (1 - a * a) * 0.3f * snrSlot; return; } if (s.w != 0) { float x = s.w * d, c = 1 - 0.5f * x * x, n = x; float hr = s.hr * c - s.hi * n; s.hi = s.hr * n + s.hi * c; s.hr = hr; } s.hr *= a; s.hi *= a; s.P = a * a * s.P + (1 - a * a) * snrSlot; }
   float al[RING + 1];
 
   void step() {
     // tranche normalisee, frequence corrigee
     uint32_t q = done % NZ; float g = 1 / sqrtf(noise), cs = cosf(ph), sn = sinf(ph), a = zr[q] * g, b = zi[q] * g; cum[0] += a * cs + b * sn; cum[1] += b * cs - a * sn; ph += 2 * (float)M_PI * fcorr * slotS; if (ph > (float)M_PI) ph -= 2 * (float)M_PI; else if (ph < -(float)M_PI) ph += 2 * (float)M_PI; done++;
-    if (t == 0) { cr[0] = ci[0] = 0; S& s = M[0][nK]; memset(&s, 0, sizeof(s)); s.P = snrSlot; s.T = Tg; s.v = 0.6f; rowBest[0] = 0; }
+    if (t == 0) { cr[0] = ci[0] = 0; S& s = M[0][nK]; memset(&s, 0, sizeof(s)); s.P = env ? 0.3f * snrSlot : snrSlot; s.hr = env ? sqrtf(snrSlot) : 0; s.T = Tg; s.v = 0.6f; rowBest[0] = 0; }
     float a1 = expf(-slotS / tau); al[0] = 1; for (int i = 1; i <= RING; i++) al[i] = al[i - 1] * a1;
     t++; int r = t & (RING - 1); clearRow(r);
     cr[r] = (float)cum[0]; ci[r] = (float)cum[1];
@@ -102,8 +117,11 @@ private:
     // ---- marques finissant ici
     for (int dsh = 0; dsh < 2; dsh++) { int da = dsh ? d3a : d1a, db = dsh ? d3b : d1b; float k = dsh ? 3 : 1, is = dsh ? i3 : i1, ln = dsh ? l3 : l1;
       for (int d = da; d <= db && d <= (int)t; d++) { int o = (t - d) & (RING - 1); const float cs0 = rowBest[o] - 26; if (rowBest[o] <= NEG / 2) continue; float wr = cr[r] - cr[o], wi = ci[r] - ci[o], ww = (wr * wr + wi * wi) / d;
+        float mg[9], nj[9]; int ns = 1; if (env) { ns = dsh ? 3 * envSeg : envSeg; ww = 0; int a = o, da0 = 0; for (int j = 0; j < ns; j++) { int e1 = (d * (j + 1) + ns / 2) / ns, b = (t - d + e1) & (RING - 1); float x = cr[b] - cr[a], y = ci[b] - ci[a], m2 = x * x + y * y; nj[j] = e1 - da0; mg[j] = sqrtf(m2); if (nj[j] > 0) ww += m2 / nj[j]; a = b; da0 = e1; } }
         for (int n = 0; n <= nK; n++) { const S& s = M[o][n]; if (s.s < cs0) continue; int c = child[n == nK ? 0 : nodeOf[n]][dsh]; if (c == 255) continue;
           float pr = s.s + gauss(d, k * s.T, is) + ln; if (pr + ww < Q[r][c].s || pr + ww < cut) continue;
+          if (env) { const float A = s.hr; float sc = pr - d * A * A, z = 0; for (int j = 0; j < ns; j++) { float x = 2 * A * mg[j]; sc += lnI0(x); z += mg[j] * rI(x); } if (sc <= Q[r][c].s) continue;
+            S& e = Q[r][c]; e = s; e.s = sc; float K = s.P / (s.P + 0.5f / d); e.hr += K * (z / d - A); e.P = (1 - K) * s.P; const float m = 0.3f * sqrtf(snrSlot); if (e.hr < m) e.hr = m; move(e, d); e.T += muT * (d - k * s.T) * k / (1 + 0.5f * (k * k - 1)); clampT(e); continue; }
           float qk = 1 + d * s.P, er = wr - d * s.hr, ei = wi - d * s.hi, sc = pr + ww - (er * er + ei * ei) / (d * qk) - logf(qk); if (sc <= Q[r][c].s) continue;
           S& e = Q[r][c]; e = s; e.s = sc; float K = s.P / qk; 
           if (muF > 0) { float im = wi * s.hr - wr * s.hi, h2 = s.hr * s.hr + s.hi * s.hi; float x = im / (d * h2 + 1e-6f); float cf = h2 / (h2 + s.P + 1.0f / d); if (x > 1) x = 1; else if (x < -1) x = -1; e.w += muF * cf * x / (2 * Tg); float wm = 6.28f * 0.6f * slotS; if (e.w > wm) e.w = wm; else if (e.w < -wm) e.w = -wm; }
